@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="tr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mesajcı</title>
+<style>
+:root{--bg:#cfe3f6;--card:#fff;--ink:#1a2b3c;--mut:#6b7f93;--b1:#4a9be0;--b2:#1c62b4;--line:#b9d0e8;--me:#e3f0ff;--th:#eef6e6}
+@media(prefers-color-scheme:dark){:root{--bg:#13202e;--card:#1b2b3b;--ink:#e6eef6;--mut:#8ea4b9;--line:#2c4258;--me:#21405f;--th:#26382d}}
+*{box-sizing:border-box}html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:14px/1.4 Tahoma,Verdana,system-ui,sans-serif}
+#app{height:100%;display:none;gap:10px;padding:10px;max-width:920px;margin:auto}
+.win{background:var(--card);border:1px solid var(--line);border-radius:10px;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 4px 14px rgba(0,0,0,.15)}
+.bar{background:linear-gradient(var(--b1),var(--b2));color:#fff;padding:8px 12px;font-weight:bold;display:flex;justify-content:space-between;gap:8px}
+#side{width:240px;flex:none}#chat{flex:1;min-width:0}
+.me{padding:10px;border-bottom:1px solid var(--line);display:flex;gap:8px;align-items:center}
+.av{width:34px;height:34px;border-radius:6px;background:linear-gradient(135deg,#7fd36b,#2f9e44);color:#fff;display:grid;place-items:center;font-weight:bold;flex:none}
+.row{display:flex;gap:4px;padding:8px 10px;border-bottom:1px solid var(--line)}
+input{border:1px solid var(--line);border-radius:6px;padding:8px;background:var(--card);color:var(--ink);font:inherit;min-width:0;flex:1}
+button{border:0;border-radius:6px;background:linear-gradient(var(--b1),var(--b2));color:#fff;padding:0 12px;cursor:pointer;font-weight:bold;font:inherit;font-weight:bold}
+button.link{background:none;color:var(--mut);font-weight:normal;padding:0;text-decoration:underline}
+#err{color:#c0392b;font-size:12px;padding:4px 10px;min-height:20px}
+#list{overflow:auto;flex:1}
+.ct{padding:9px 12px;cursor:pointer;display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--line)}
+.ct.on{background:var(--me)}.ct .n{flex:1}.ct .u{background:#e67e22;color:#fff;border-radius:9px;padding:0 6px;font-size:11px}
+.dot{width:9px;height:9px;border-radius:50%;background:#aab7c4}.dot.on{background:#3bb54a}
+#log{flex:1;overflow:auto;padding:10px;display:flex;flex-direction:column;gap:6px}
+.m{max-width:80%;padding:6px 10px;border-radius:8px;word-wrap:break-word}
+.m.mine{align-self:flex-end;background:var(--me)}.m.other{align-self:flex-start;background:var(--th)}
+.m small{display:block;color:var(--mut);font-size:10px}
+.sys{margin:auto;color:var(--mut);text-align:center}
+#form{display:flex;gap:6px;padding:8px 10px;border-top:1px solid var(--line)}#send{padding:0 18px}
+#login{position:fixed;inset:0;display:grid;place-items:center}
+#login .win{width:min(340px,92vw);padding-bottom:14px}
+#login .in{padding:0 14px;display:flex;flex-direction:column;gap:8px;margin-top:12px}#login button{padding:9px}
+@media(max-width:620px){#app{flex-direction:column}#side{width:auto;max-height:40%}}
+</style></head><body>
+<div id="login"><div class="win"><div class="bar"><span>Mesajcı</span></div><div class="in">
+<input id="u" placeholder="Kullanıcı adı" maxlength="20" autocomplete="username">
+<input id="p" type="password" placeholder="Şifre" autocomplete="current-password">
+<div id="lerr" style="color:#c0392b;font-size:12px;min-height:16px"></div>
+<button id="lb">Giriş yap</button><button class="link" id="sw">Hesabın yok mu? Üye ol</button></div></div></div>
+<div id="app">
+<div class="win" id="side"><div class="bar"><span>Kişiler</span><button class="link" id="out" style="color:#fff">Çıkış</button></div>
+<div class="me"><div class="av" id="av"></div><b id="me"></b></div>
+<div class="row"><input id="who" placeholder="Arkadaşının kullanıcı adı"><button id="addb">Ekle</button></div>
+<div id="err"></div><div id="list"></div></div>
+<div class="win" id="chat"><div class="bar"><span id="title">Sohbet</span></div>
+<div id="log"><div class="sys">Soldan bir kişi seç ya da kullanıcı adıyla ekle.</div></div>
+<div id="form"><input id="txt" placeholder="Mesaj yaz…" autocomplete="off" disabled><button id="send" disabled>Gönder</button></div></div></div>
+<script>
+const $=i=>document.getElementById(i);let ws,me,cur=null,list=[],unread={},reg=false,tries=0;
+const EMO=[[":)","😊"],[":D","😄"],[";)","😉"],[":(","😢"],[":P","😛"],["(H)","😎"],["(L)","❤️"],["(Y)","👍"]];
+const esc=s=>s.replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const emo=t=>{let s=esc(t);EMO.forEach(e=>s=s.split(e[0]).join(e[1]));return s};
+function conn(onopen){
+  ws=new WebSocket((location.protocol==="https:"?"wss://":"ws://")+location.host);
+  ws.onopen=()=>{tries=0;onopen&&onopen()};
+  ws.onclose=()=>{if(me){setTimeout(()=>conn(()=>send({t:"token",token:localStorage.getItem("tok")})),Math.min(8000,1000*++tries))}};
+  ws.onmessage=e=>handle(JSON.parse(e.data))}
+const send=o=>ws&&ws.readyState===1&&ws.send(JSON.stringify(o));
+function handle(m){
+  if(m.t==="auth"){
+    if(!m.ok){$("lerr").textContent=m.err;return}
+    me=m.user;localStorage.setItem("tok",m.token);$("login").style.display="none";$("app").style.display="flex";
+    $("me").textContent=me;$("av").textContent=me[0].toUpperCase();if(cur)send({t:"open",with:cur})}
+  else if(m.t==="contacts"){list=m.list;draw()}
+  else if(m.t==="err")$("err").textContent=m.m;
+  else if(m.t==="added"){$("who").value="";$("err").textContent="";openChat(m.u)}
+  else if(m.t==="history"&&m.with===cur){$("log").innerHTML="";m.msgs.forEach(bubble)}
+  else if(m.t==="msg"){const o=m.from===me?m.to:m.from;
+    if(o===cur)bubble(m);else{unread[o]=(unread[o]||0)+1;draw()}}}
+function bubble(m){const d=document.createElement("div");d.className="m "+(m.from===me?"mine":"other");
+  d.innerHTML=emo(m.text)+"<small>"+new Date(m.ts).toLocaleTimeString("tr",{hour:"2-digit",minute:"2-digit"})+"</small>";
+  $("log").appendChild(d);$("log").scrollTop=$("log").scrollHeight}
+function draw(){const l=$("list");l.innerHTML="";list.forEach(c=>{
+  const r=document.createElement("div");r.className="ct"+(c.u===cur?" on":"");
+  r.innerHTML='<span class="dot'+(c.online?" on":"")+'"></span><span class="n"></span>'+(unread[c.u]?'<span class="u">'+unread[c.u]+"</span>":"");
+  r.querySelector(".n").textContent=c.u;r.onclick=()=>openChat(c.u);l.appendChild(r)})}
+function openChat(u){cur=u;unread[u]=0;$("title").textContent=u+" ile sohbet";$("log").innerHTML="";
+  $("txt").disabled=$("send").disabled=false;$("txt").focus();draw();send({t:"open",with:u})}
+function auth(){$("lerr").textContent="";const x={t:reg?"register":"login",u:$("u").value,p:$("p").value};
+  if(!ws||ws.readyState!==1)conn(()=>send(x));else send(x)}
+$("lb").onclick=auth;$("p").onkeydown=e=>{if(e.key==="Enter")auth()};
+$("sw").onclick=()=>{reg=!reg;$("lb").textContent=reg?"Üye ol":"Giriş yap";$("sw").textContent=reg?"Zaten üyeyim, giriş yap":"Hesabın yok mu? Üye ol"};
+$("addb").onclick=()=>send({t:"add",u:$("who").value});$("who").onkeydown=e=>{if(e.key==="Enter")$("addb").click()};
+function sendMsg(){const t=$("txt").value.trim();if(!t||!cur)return;$("txt").value="";send({t:"msg",to:cur,text:t})}
+$("send").onclick=sendMsg;$("txt").onkeydown=e=>{if(e.key==="Enter")sendMsg()};
+$("out").onclick=()=>{localStorage.removeItem("tok");me=null;location.reload()};
+const tok=localStorage.getItem("tok");if(tok)conn(()=>send({t:"token",token:tok}));
+</script></body></html>
