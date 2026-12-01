@@ -27,7 +27,7 @@ function announce(u){(db.users[u].friends||[]).forEach(pushContacts)}
 function login(ws,u,token){
   ws.user=u;if(!online.has(u))online.set(u,new Set());online.get(u).add(ws);
   send(ws,{t:"auth",ok:true,user:u,token});pushContacts(u);announce(u)}
-const rate=new Map();
+const rate=new Map(),nudges=new Map();
 wss.on("connection",ws=>{
   ws.on("close",()=>{if(ws.user){const s=online.get(ws.user);s.delete(ws);if(!s.size){online.delete(ws.user);announce(ws.user)}}});
   ws.on("message",raw=>{
@@ -56,6 +56,12 @@ wss.on("connection",ws=>{
     if(m.t==="open"){
       const f=String(m.with||"");if(!db.users[me].friends.includes(f))return;
       return send(ws,{t:"history",with:f,msgs:(db.msgs[cid(me,f)]||[]).slice(-200)})}
+    if(m.t==="nudge"){
+      const f=String(m.to||"");if(!db.users[me].friends.includes(f))return;
+      const k=me+">"+f,now2=Date.now();if(now2-(nudges.get(k)||0)<10000)return send(ws,{t:"err",m:"Çok sık dürtüyorsun, biraz bekle."});
+      nudges.set(k,now2);
+      if(!isOn(f))return send(ws,{t:"err",m:f+" şu an çevrimdışı."});
+      online.get(f).forEach(w=>send(w,{t:"nudge",from:me,ts:now2}));return send(ws,{t:"nudged",to:f,ts:now2})}
     if(m.t==="msg"){
       const f=String(m.to||""),text=String(m.text||"").trim().slice(0,500);
       if(!text||!db.users[me].friends.includes(f))return;
