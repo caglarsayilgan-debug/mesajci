@@ -10,11 +10,13 @@ const hash=(p,s)=>crypto.scryptSync(p,s,32).toString("hex");
 const cid=(a,b)=>[a,b].sort().join("|");
 const online=new Map(); // user -> Set(ws)
 const MIME={".html":"text/html; charset=utf-8",".js":"text/javascript",".css":"text/css"};
+const ROOT=fs.existsSync(path.join(__dirname,"public","index.html"))?path.join(__dirname,"public"):__dirname;
+console.log("Dosyalar buradan sunuluyor:",ROOT);
 const server=http.createServer((req,res)=>{
   const f=req.url.split("?")[0]==="/"?"/index.html":req.url.split("?")[0];
-  const p=path.join(__dirname,"public",path.normalize(f).replace(/^(\.\.[\/\\])+/,""));
-  if(!p.startsWith(path.join(__dirname,"public"))){res.writeHead(403);return res.end()}
-  fs.readFile(p,(e,d)=>{if(e){res.writeHead(404);return res.end("Bulunamadı")}
+  const p=path.join(ROOT,path.normalize(f));
+  if(!p.startsWith(ROOT)||f.endsWith("server.js")||f.endsWith("data.json")){res.writeHead(403,{"Content-Type":"text/plain; charset=utf-8"});return res.end("Yasak")}
+  fs.readFile(p,(e,d)=>{if(e){res.writeHead(404,{"Content-Type":"text/plain; charset=utf-8"});return res.end("Bulunamadı: "+f+" (index.html sunucuyla aynı klasörde veya public/ içinde olmalı)")}
     res.writeHead(200,{"Content-Type":MIME[path.extname(p)]||"application/octet-stream"});res.end(d)})});
 const wss=new WebSocketServer({server,maxPayload:8192});
 const send=(ws,o)=>ws.readyState===1&&ws.send(JSON.stringify(o));
