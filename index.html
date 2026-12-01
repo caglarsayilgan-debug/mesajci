@@ -28,6 +28,10 @@ button.link{background:none;color:var(--mut);font-weight:normal;padding:0;text-d
 .m small{display:block;color:var(--mut);font-size:10px}
 .sys{margin:auto;color:var(--mut);text-align:center}
 #form{display:flex;gap:6px;padding:8px 10px;border-top:1px solid var(--line)}#send{padding:0 18px}
+@keyframes shake{0%,100%{transform:translate(0)}15%{transform:translate(-14px,5px)}30%{transform:translate(12px,-5px)}45%{transform:translate(-10px,4px)}60%{transform:translate(8px,-3px)}80%{transform:translate(-4px,2px)}}
+#app.shake{animation:shake .7s}
+.nd{margin:auto;color:var(--mut);font-style:italic;font-size:12px}
+#nudge{background:var(--card);color:var(--ink);border:1px solid var(--line)}
 #login{position:fixed;inset:0;display:grid;place-items:center}
 #login .win{width:min(340px,92vw);padding-bottom:14px}
 #login .in{padding:0 14px;display:flex;flex-direction:column;gap:8px;margin-top:12px}#login button{padding:9px}
@@ -45,7 +49,7 @@ button.link{background:none;color:var(--mut);font-weight:normal;padding:0;text-d
 <div id="err"></div><div id="list"></div></div>
 <div class="win" id="chat"><div class="bar"><span id="title">Sohbet</span></div>
 <div id="log"><div class="sys">Soldan bir kişi seç ya da kullanıcı adıyla ekle.</div></div>
-<div id="form"><input id="txt" placeholder="Mesaj yaz…" autocomplete="off" disabled><button id="send" disabled>Gönder</button></div></div></div>
+<div id="form"><input id="txt" placeholder="Mesaj yaz…" autocomplete="off" disabled><button id="nudge" disabled title="Arkadaşının ekranını salla">📳 Dürt</button><button id="send" disabled>Gönder</button></div></div></div>
 <script>
 const $=i=>document.getElementById(i);let ws,me,cur=null,list=[],unread={},reg=false,tries=0;
 const EMO=[[":)","😊"],[":D","😄"],[";)","😉"],[":(","😢"],[":P","😛"],["(H)","😎"],["(L)","❤️"],["(Y)","👍"]];
@@ -66,8 +70,13 @@ function handle(m){
   else if(m.t==="err")$("err").textContent=m.m;
   else if(m.t==="added"){$("who").value="";$("err").textContent="";openChat(m.u)}
   else if(m.t==="history"&&m.with===cur){$("log").innerHTML="";m.msgs.forEach(bubble)}
+  else if(m.t==="nudge"){shake();beep();note(m.from===cur,m.from+" seni dürttü!");if(m.from!==cur){unread[m.from]=(unread[m.from]||0)+1;draw()}}
+  else if(m.t==="nudged"){shake(true);note(m.to===cur,"Dürttün!")}
   else if(m.t==="msg"){const o=m.from===me?m.to:m.from;
     if(o===cur)bubble(m);else{unread[o]=(unread[o]||0)+1;draw()}}}
+function shake(soft){const a=$("app");a.classList.remove("shake");void a.offsetWidth;a.classList.add("shake");if(navigator.vibrate&&!soft)navigator.vibrate(200)}
+function beep(){try{const c=new (window.AudioContext||window.webkitAudioContext)(),o=c.createOscillator(),g=c.createGain();o.type="square";o.frequency.value=330;g.gain.value=.08;o.connect(g);g.connect(c.destination);o.start();o.frequency.setValueAtTime(220,c.currentTime+.12);o.stop(c.currentTime+.3)}catch(e){}}
+function note(show,t){if(!show)return;const d=document.createElement("div");d.className="nd";d.textContent=t;$("log").appendChild(d);$("log").scrollTop=$("log").scrollHeight}
 function bubble(m){const d=document.createElement("div");d.className="m "+(m.from===me?"mine":"other");
   d.innerHTML=emo(m.text)+"<small>"+new Date(m.ts).toLocaleTimeString("tr",{hour:"2-digit",minute:"2-digit"})+"</small>";
   $("log").appendChild(d);$("log").scrollTop=$("log").scrollHeight}
@@ -76,14 +85,14 @@ function draw(){const l=$("list");l.innerHTML="";list.forEach(c=>{
   r.innerHTML='<span class="dot'+(c.online?" on":"")+'"></span><span class="n"></span>'+(unread[c.u]?'<span class="u">'+unread[c.u]+"</span>":"");
   r.querySelector(".n").textContent=c.u;r.onclick=()=>openChat(c.u);l.appendChild(r)})}
 function openChat(u){cur=u;unread[u]=0;$("title").textContent=u+" ile sohbet";$("log").innerHTML="";
-  $("txt").disabled=$("send").disabled=false;$("txt").focus();draw();send({t:"open",with:u})}
+  $("txt").disabled=$("send").disabled=$("nudge").disabled=false;$("txt").focus();draw();send({t:"open",with:u})}
 function auth(){$("lerr").textContent="";const x={t:reg?"register":"login",u:$("u").value,p:$("p").value};
   if(!ws||ws.readyState!==1)conn(()=>send(x));else send(x)}
 $("lb").onclick=auth;$("p").onkeydown=e=>{if(e.key==="Enter")auth()};
 $("sw").onclick=()=>{reg=!reg;$("lb").textContent=reg?"Üye ol":"Giriş yap";$("sw").textContent=reg?"Zaten üyeyim, giriş yap":"Hesabın yok mu? Üye ol"};
 $("addb").onclick=()=>send({t:"add",u:$("who").value});$("who").onkeydown=e=>{if(e.key==="Enter")$("addb").click()};
 function sendMsg(){const t=$("txt").value.trim();if(!t||!cur)return;$("txt").value="";send({t:"msg",to:cur,text:t})}
-$("send").onclick=sendMsg;$("txt").onkeydown=e=>{if(e.key==="Enter")sendMsg()};
+$("send").onclick=sendMsg;$("nudge").onclick=()=>cur&&send({t:"nudge",to:cur});$("txt").onkeydown=e=>{if(e.key==="Enter")sendMsg()};
 $("out").onclick=()=>{localStorage.removeItem("tok");me=null;location.reload()};
 const tok=localStorage.getItem("tok");if(tok)conn(()=>send({t:"token",token:tok}));
 </script></body></html>
