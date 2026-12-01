@@ -1,0 +1,64 @@
+const http=require("http"),fs=require("fs"),path=require("path"),crypto=require("crypto");
+const {WebSocketServer}=require("ws");
+const DATA=process.env.DATA_FILE||path.join(__dirname,"data.json");
+let db={users:{},tokens:{},msgs:{}};
+try{db=Object.assign(db,JSON.parse(fs.readFileSync(DATA,"utf8")))}catch(e){}
+let dirty=false;const save=()=>{dirty=true};
+setInterval(()=>{if(dirty){dirty=false;fs.writeFileSync(DATA,JSON.stringify(db))}},1500);
+process.on("SIGTERM",()=>{fs.writeFileSync(DATA,JSON.stringify(db));process.exit(0)});
+const hash=(p,s)=>crypto.scryptSync(p,s,32).toString("hex");
+const cid=(a,b)=>[a,b].sort().join("|");
+const online=new Map(); // user -> Set(ws)
+const MIME={".html":"text/html; charset=utf-8",".js":"text/javascript",".css":"text/css"};
+const server=http.createServer((req,res)=>{
+  const f=req.url.split("?")[0]==="/"?"/index.html":req.url.split("?")[0];
+  const p=path.join(__dirname,"public",path.normalize(f).replace(/^(\.\.[\/\\])+/,""));
+  if(!p.startsWith(path.join(__dirname,"public"))){res.writeHead(403);return res.end()}
+  fs.readFile(p,(e,d)=>{if(e){res.writeHead(404);return res.end("Bulunamadı")}
+    res.writeHead(200,{"Content-Type":MIME[path.extname(p)]||"application/octet-stream"});res.end(d)})});
+const wss=new WebSocketServer({server,maxPayload:8192});
+const send=(ws,o)=>ws.readyState===1&&ws.send(JSON.stringify(o));
+const isOn=u=>online.has(u)&&online.get(u).size>0;
+function contacts(u){return (db.users[u].friends||[]).map(f=>({u:f,online:isOn(f)}))}
+function pushContacts(u){(online.get(u)||[]).forEach(w=>send(w,{t:"contacts",list:contacts(u)}))}
+function announce(u){(db.users[u].friends||[]).forEach(pushContacts)}
+function login(ws,u,token){
+  ws.user=u;if(!online.has(u))online.set(u,new Set());online.get(u).add(ws);
+  send(ws,{t:"auth",ok:true,user:u,token});pushContacts(u);announce(u)}
+const rate=new Map();
+wss.on("connection",ws=>{
+  ws.on("close",()=>{if(ws.user){const s=online.get(ws.user);s.delete(ws);if(!s.size){online.delete(ws.user);announce(ws.user)}}});
+  ws.on("message",raw=>{
+    let m;try{m=JSON.parse(raw)}catch(e){return}
+    const now=Date.now(),r=(rate.get(ws)||[]).filter(x=>now-x<5000);r.push(now);rate.set(ws,r);if(r.length>20)return;
+    if(m.t==="register"||m.t==="login"){
+      const u=String(m.u||"").trim().toLowerCase(),p=String(m.p||"");
+      if(m.t==="register"){
+        if(!/^[a-z0-9_]{3,20}$/.test(u))return send(ws,{t:"auth",ok:false,err:"Kullanıcı adı 3-20 karakter olmalı (a-z, 0-9, _)."});
+        if(p.length<6)return send(ws,{t:"auth",ok:false,err:"Şifre en az 6 karakter olmalı."});
+        if(db.users[u])return send(ws,{t:"auth",ok:false,err:"Bu kullanıcı adı alınmış."});
+        const salt=crypto.randomBytes(16).toString("hex");db.users[u]={salt,hash:hash(p,salt),friends:[]};
+      }else{
+        const x=db.users[u];
+        if(!x||hash(p,x.salt)!==x.hash)return send(ws,{t:"auth",ok:false,err:"Kullanıcı adı veya şifre hatalı."});
+      }
+      const token=crypto.randomBytes(24).toString("hex");db.tokens[token]=u;save();return login(ws,u,token)}
+    if(m.t==="token"){const u=db.tokens[m.token];if(!u||!db.users[u])return send(ws,{t:"auth",ok:false,err:""});return login(ws,u,m.token)}
+    if(!ws.user)return;const me=ws.user;
+    if(m.t==="add"){
+      const f=String(m.u||"").trim().toLowerCase();
+      if(f===me)return send(ws,{t:"err",m:"Kendini ekleyemezsin."});
+      if(!db.users[f])return send(ws,{t:"err",m:"Böyle bir kullanıcı yok. Arkadaşın önce üye olmalı."});
+      for(const [a,b] of [[me,f],[f,me]])if(!db.users[a].friends.includes(b))db.users[a].friends.push(b);
+      save();pushContacts(me);pushContacts(f);return send(ws,{t:"added",u:f})}
+    if(m.t==="open"){
+      const f=String(m.with||"");if(!db.users[me].friends.includes(f))return;
+      return send(ws,{t:"history",with:f,msgs:(db.msgs[cid(me,f)]||[]).slice(-200)})}
+    if(m.t==="msg"){
+      const f=String(m.to||""),text=String(m.text||"").trim().slice(0,500);
+      if(!text||!db.users[me].friends.includes(f))return;
+      const o={from:me,to:f,text,ts:Date.now()},k=cid(me,f);
+      (db.msgs[k]=db.msgs[k]||[]).push(o);if(db.msgs[k].length>1000)db.msgs[k].shift();save();
+      [me,f].forEach(u=>(online.get(u)||[]).forEach(w=>send(w,Object.assign({t:"msg"},o))))}
+  })});
+server.listen(process.env.PORT||3000,()=>console.log("Mesajcı hazır: http://localhost:"+(process.env.PORT||3000)));
