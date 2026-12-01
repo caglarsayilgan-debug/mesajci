@@ -27,6 +27,20 @@ function announce(u){(db.users[u].friends||[]).forEach(pushContacts)}
 function login(ws,u,token){
   ws.user=u;if(!online.has(u))online.set(u,new Set());online.get(u).add(ws);
   send(ws,{t:"auth",ok:true,user:u,token});pushContacts(u);announce(u)}
+
+// ---- Mayın tarlası (sunucu hakemli, iki kişi aynı tahtada oynar) ----
+const games=new Map();
+const newGame=()=>({R:9,C:9,M:10,mine:null,rev:Array(81).fill(0),flag:Array(81).fill(0),over:false,won:false,by:null,hit:-1});
+function nbrs(g,i){const r=Math.floor(i/g.C),c=i%g.C,o=[];for(let a=-1;a<=1;a++)for(let b=-1;b<=1;b++){if(!a&&!b)continue;const y=r+a,x=c+b;if(y>=0&&y<g.R&&x>=0&&x<g.C)o.push(y*g.C+x)}return o}
+function place(g,safe){const bad=new Set([safe,...nbrs(g,safe)]);g.mine=Array(g.R*g.C).fill(0);let n=0;
+  while(n<g.M){const i=Math.floor(Math.random()*g.R*g.C);if(!g.mine[i]&&!bad.has(i)){g.mine[i]=1;n++}}}
+const num=(g,i)=>nbrs(g,i).filter(j=>g.mine[j]).length;
+function reveal(g,i){const st=[i];while(st.length){const k=st.pop();if(g.rev[k]||g.flag[k])continue;g.rev[k]=1;if(num(g,k)===0)nbrs(g,k).forEach(j=>{if(!g.rev[j])st.push(j)})}}
+function gview(g){const cells=[];for(let i=0;i<g.R*g.C;i++){
+  if(g.over&&g.mine&&g.mine[i])cells.push(i===g.hit?"x":(g.won?"F":"*"));
+  else if(g.rev[i])cells.push(String(num(g,i)));else if(g.flag[i])cells.push("F");else cells.push("")}
+  return {R:g.R,C:g.C,M:g.M,cells,over:g.over,won:g.won,by:g.by,flags:g.flag.reduce((a,b)=>a+b,0)}}
+function gsend(a,b,g){const st=gview(g);[a,b].forEach(u=>(online.get(u)||[]).forEach(w=>send(w,{t:"game",from:a,to:b,state:st,by:null})))}
 const rate=new Map(),nudges=new Map();
 wss.on("connection",ws=>{
   ws.on("close",()=>{if(ws.user){const s=online.get(ws.user);s.delete(ws);if(!s.size){online.delete(ws.user);announce(ws.user)}}});
@@ -55,13 +69,23 @@ wss.on("connection",ws=>{
       save();pushContacts(me);pushContacts(f);return send(ws,{t:"added",u:f})}
     if(m.t==="open"){
       const f=String(m.with||"");if(!db.users[me].friends.includes(f))return;
-      return send(ws,{t:"history",with:f,msgs:(db.msgs[cid(me,f)]||[]).slice(-200)})}
+      send(ws,{t:"history",with:f,msgs:(db.msgs[cid(me,f)]||[]).slice(-200)});const g=games.get(cid(me,f));if(g)send(ws,{t:"game",from:f,to:me,state:gview(g)});return}
     if(m.t==="nudge"){
       const f=String(m.to||"");if(!db.users[me].friends.includes(f))return;
       const k=me+">"+f,now2=Date.now();if(now2-(nudges.get(k)||0)<10000)return send(ws,{t:"err",m:"Çok sık dürtüyorsun, biraz bekle."});
       nudges.set(k,now2);
       if(!isOn(f))return send(ws,{t:"err",m:f+" şu an çevrimdışı."});
       online.get(f).forEach(w=>send(w,{t:"nudge",from:me,ts:now2}));return send(ws,{t:"nudged",to:f,ts:now2})}
+    if(m.t==="game"){
+      const f=String(m.to||"");if(!db.users[me].friends.includes(f))return;const k=cid(me,f);
+      if(m.a==="start"){games.set(k,newGame());return gsend(me,f,games.get(k))}
+      const g=games.get(k);if(!g||g.over)return;const i=m.i|0;if(i<0||i>=g.R*g.C)return;
+      if(m.a==="flag"){if(!g.rev[i]){g.flag[i]^=1}return gsend(me,f,g)}
+      if(m.a==="open"){
+        if(g.flag[i]||g.rev[i])return;if(!g.mine)place(g,i);
+        if(g.mine[i]){g.over=true;g.by=me;g.hit=i;g.rev[i]=1}
+        else{reveal(g,i);if(g.rev.reduce((a,b)=>a+b,0)===g.R*g.C-g.M){g.over=true;g.won=true}}
+        return gsend(me,f,g)}return}
     if(m.t==="msg"){
       const f=String(m.to||""),text=String(m.text||"").trim().slice(0,500);
       if(!text||!db.users[me].friends.includes(f))return;

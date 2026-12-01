@@ -32,6 +32,14 @@ button.link{background:none;color:var(--mut);font-weight:normal;padding:0;text-d
 #app.shake{animation:shake .7s}
 .nd{margin:auto;color:var(--mut);font-style:italic;font-size:12px}
 #nudge{background:var(--card);color:var(--ink);border:1px solid var(--line)}
+#game{display:none;border-bottom:1px solid var(--line);padding:8px 10px;background:var(--card)}
+#ghead{display:flex;gap:6px;align-items:center;margin-bottom:6px;flex-wrap:wrap}#gst{flex:1;font-size:13px}
+#gb{display:grid;gap:2px;width:max-content;max-width:100%}
+.c{width:28px;height:28px;padding:0;border-radius:3px;background:linear-gradient(var(--b1),var(--b2));font-size:14px;line-height:1}
+.c.o{background:var(--me);color:var(--ink);cursor:default;border:1px solid var(--line)}
+.c.x{background:#e74c3c}
+.n1{color:#1c62b4}.n2{color:#2f9e44}.n3{color:#c0392b}.n4{color:#6c3fb5}.n5,.n6,.n7,.n8{color:#b9770e}
+#gmode,#gnew,#gx{background:var(--card);color:var(--ink);border:1px solid var(--line);padding:4px 8px}
 #login{position:fixed;inset:0;display:grid;place-items:center}
 #login .win{width:min(340px,92vw);padding-bottom:14px}
 #login .in{padding:0 14px;display:flex;flex-direction:column;gap:8px;margin-top:12px}#login button{padding:9px}
@@ -48,8 +56,9 @@ button.link{background:none;color:var(--mut);font-weight:normal;padding:0;text-d
 <div class="row"><input id="who" placeholder="Arkadaşının kullanıcı adı"><button id="addb">Ekle</button></div>
 <div id="err"></div><div id="list"></div></div>
 <div class="win" id="chat"><div class="bar"><span id="title">Sohbet</span></div>
+<div id="game"><div id="ghead"><span id="gst"></span><button id="gmode" title="Tıklama modu">⛏ Aç</button><button id="gnew">Yeni oyun</button><button id="gx">✕</button></div><div id="gb"></div></div>
 <div id="log"><div class="sys">Soldan bir kişi seç ya da kullanıcı adıyla ekle.</div></div>
-<div id="form"><input id="txt" placeholder="Mesaj yaz…" autocomplete="off" disabled><button id="nudge" disabled title="Arkadaşının ekranını salla">📳 Dürt</button><button id="send" disabled>Gönder</button></div></div></div>
+<div id="form"><input id="txt" placeholder="Mesaj yaz…" autocomplete="off" disabled><button id="gbtn" disabled style="background:var(--card);color:var(--ink);border:1px solid var(--line)">💣 Mayın</button><button id="nudge" disabled title="Arkadaşının ekranını salla">📳 Dürt</button><button id="send" disabled>Gönder</button></div></div></div>
 <script>
 const $=i=>document.getElementById(i);let ws,me,cur=null,list=[],unread={},reg=false,tries=0;
 const EMO=[[":)","😊"],[":D","😄"],[";)","😉"],[":(","😢"],[":P","😛"],["(H)","😎"],["(L)","❤️"],["(Y)","👍"]];
@@ -72,6 +81,9 @@ function handle(m){
   else if(m.t==="history"&&m.with===cur){$("log").innerHTML="";m.msgs.forEach(bubble)}
   else if(m.t==="nudge"){shake();beep();note(m.from===cur,m.from+" seni dürttü!");if(m.from!==cur){unread[m.from]=(unread[m.from]||0)+1;draw()}}
   else if(m.t==="nudged"){shake(true);note(m.to===cur,"Dürttün!")}
+  else if(m.t==="game"){const o=m.from===me?m.to:m.from,fresh=!games[o]||games[o].over&&!m.state.over||m.state.flags===0&&m.state.cells.every(c=>c==="");
+    games[o]=m.state;if(o===cur){if(fresh&&m.from!==me)note(true,m.from+" mayın tarlası başlattı 💣");$("game").style.display="block";renderGame()}
+    else if(fresh){unread[o]=(unread[o]||0)+1;draw()}}
   else if(m.t==="msg"){const o=m.from===me?m.to:m.from;
     if(o===cur)bubble(m);else{unread[o]=(unread[o]||0)+1;draw()}}}
 function shake(soft){const a=$("app");a.classList.remove("shake");void a.offsetWidth;a.classList.add("shake");if(navigator.vibrate&&!soft)navigator.vibrate(200)}
@@ -85,7 +97,7 @@ function draw(){const l=$("list");l.innerHTML="";list.forEach(c=>{
   r.innerHTML='<span class="dot'+(c.online?" on":"")+'"></span><span class="n"></span>'+(unread[c.u]?'<span class="u">'+unread[c.u]+"</span>":"");
   r.querySelector(".n").textContent=c.u;r.onclick=()=>openChat(c.u);l.appendChild(r)})}
 function openChat(u){cur=u;unread[u]=0;$("title").textContent=u+" ile sohbet";$("log").innerHTML="";
-  $("txt").disabled=$("send").disabled=$("nudge").disabled=false;$("txt").focus();draw();send({t:"open",with:u})}
+  $("txt").disabled=$("send").disabled=$("nudge").disabled=$("gbtn").disabled=false;$("game").style.display="none";renderGame();$("txt").focus();draw();send({t:"open",with:u})}
 function auth(){$("lerr").textContent="";const x={t:reg?"register":"login",u:$("u").value,p:$("p").value};
   if(!ws||ws.readyState!==1)conn(()=>send(x));else send(x)}
 $("lb").onclick=auth;$("p").onkeydown=e=>{if(e.key==="Enter")auth()};
@@ -94,5 +106,20 @@ $("addb").onclick=()=>send({t:"add",u:$("who").value});$("who").onkeydown=e=>{if
 function sendMsg(){const t=$("txt").value.trim();if(!t||!cur)return;$("txt").value="";send({t:"msg",to:cur,text:t})}
 $("send").onclick=sendMsg;$("nudge").onclick=()=>cur&&send({t:"nudge",to:cur});$("txt").onkeydown=e=>{if(e.key==="Enter")sendMsg()};
 $("out").onclick=()=>{localStorage.removeItem("tok");me=null;location.reload()};
+const games={};let gmode="open";
+function renderGame(){const st=games[cur],b=$("gb");b.innerHTML="";if(!st){$("gst").textContent="Henüz oyun yok. “Yeni oyun”a bas.";return}
+  b.style.gridTemplateColumns="repeat("+st.C+",28px)";
+  st.cells.forEach((v,i)=>{const e=document.createElement("button");e.className="c";
+    if(v==="*"||v==="x"){e.className+=v==="x"?" x":" o";e.textContent="💣"}
+    else if(v==="F"){e.textContent="🚩"}
+    else if(v!==""){e.className+=" o n"+v;e.textContent=v==="0"?"":v}
+    if(!st.over&&!e.classList.contains("o")){e.onclick=()=>gact(gmode,i);e.oncontextmenu=ev=>{ev.preventDefault();gact("flag",i)}}
+    b.appendChild(e)});
+  $("gst").textContent=st.over?(st.won?"🎉 Kazandınız!":"💥 "+(st.by===me?"Mayına bastın":st.by+" mayına bastı")):"💣 "+st.M+" mayın · 🚩 "+st.flags}
+function gact(a,i){send({t:"game",a:a,to:cur,i:i})}
+$("gbtn").onclick=()=>{const g=$("game");if(g.style.display==="block"){g.style.display="none";return}g.style.display="block";if(!games[cur])send({t:"game",a:"start",to:cur});renderGame()};
+$("gnew").onclick=()=>cur&&send({t:"game",a:"start",to:cur});
+$("gx").onclick=()=>{$("game").style.display="none"};
+$("gmode").onclick=()=>{gmode=gmode==="open"?"flag":"open";$("gmode").textContent=gmode==="open"?"⛏ Aç":"🚩 Bayrak"};
 const tok=localStorage.getItem("tok");if(tok)conn(()=>send({t:"token",token:tok}));
 </script></body></html>
